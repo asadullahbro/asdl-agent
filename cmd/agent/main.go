@@ -104,7 +104,7 @@ func main() {
 	// Initialize job history and dashboard
 	jobHistory := dashboard.NewRingBuffer(20)
 	upd := updates.Load(updates.StatePath(*configPath), Version)
-	conn := &nodestate.Connection{}
+	conn := &nodestate.Connection{VPNIP: cfg.VPNIP}
 	dash := dashboard.New(mon, jobHistory, upd, cfg.HubURL, cfg.VPNIP, Version, cfg.Dashboard.Port)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -345,6 +345,13 @@ func sendHeartbeat(ctx context.Context, mon *monitor.Monitor, cli *client.Client
 		return
 	}
 	conn.HeartbeatOK(reply)
+	if reply != nil && reply.WireGuardEndpoint != "" {
+		if old, err := nodestate.SyncWireGuardEndpoint(ctx, conn.VPNIP, reply.WireGuardEndpoint); err != nil {
+			log.Printf("WireGuard endpoint: %v", err)
+		} else if old != "" {
+			log.Printf("WireGuard endpoint moved from %s to %s, as the Hub asked", old, reply.WireGuardEndpoint)
+		}
+	}
 	log.Printf("Heartbeat sent: CPU=%.1f%%, Mem=%dMB/%dMB",
 		heartbeat.CPUPercent,
 		heartbeat.MemoryUsed/1024/1024,

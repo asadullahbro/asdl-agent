@@ -137,6 +137,9 @@ func latestHandshake(out []byte) time.Time {
 
 // Connection remembers how talking to the Hub has gone.
 type Connection struct {
+	// VPNIP is this node's mesh address: it picks out the tunnel to the Hub.
+	VPNIP string
+
 	mu            sync.RWMutex
 	lastOK        time.Time
 	lastErr       string

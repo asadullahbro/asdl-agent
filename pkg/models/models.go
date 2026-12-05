@@ -51,6 +51,9 @@ type Container struct {
 type HeartbeatReply struct {
     Status      string `json:"status"`
     Maintenance bool   `json:"maintenance"`
+    // WireGuardEndpoint is the Hub's current WG_ENDPOINT (host:port); the
+    // agent moves its tunnel there if it changed. Empty from older Hubs.
+    WireGuardEndpoint string `json:"wireguard_endpoint,omitempty"`
 }
 
 // MaintenanceResult is the Hub's answer to a maintenance change.
