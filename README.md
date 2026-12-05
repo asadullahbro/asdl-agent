@@ -7,9 +7,9 @@
 **The node agent for [ASDL Hub](https://github.com/asadullahbro/ASDL-Hub): it joins the Hub's private network and runs the apps the Hub assigns to this machine.**
 
 [![Latest release](https://img.shields.io/github/v/release/asadullahbro/asdl-agent?color=f29a00&label=release)](https://github.com/asadullahbro/asdl-agent/releases/latest)
-[![Docs](https://img.shields.io/badge/docs-docs.asdl.website-f29a00)](https://docs.asdl.website/hub/agent/overview/)
+[![Docs](https://img.shields.io/badge/docs-docs.asdl.online-f29a00)](https://docs.asdl.online/hub/agent/overview/)
 
-[Documentation](https://docs.asdl.website/hub/agent/overview/) ·
+[Documentation](https://docs.asdl.online/hub/agent/overview/) ·
 [ASDL Hub](https://github.com/asadullahbro/ASDL-Hub) ·
 [Releases](https://github.com/asadullahbro/asdl-agent/releases)
 
@@ -43,7 +43,7 @@ curl -fsSL https://<your-hub>/install | sudo bash
 ```
 
 The script sets up WireGuard, installs the agent as a service and enrolls the
-node. Full steps: **[Add a node](https://docs.asdl.website/hub/add-a-node/)**.
+node. Full steps: **[Add a node](https://docs.asdl.online/hub/add-a-node/)**.
 
 Supported: Linux (amd64) and macOS. Install Docker on the machine first.
 
@@ -61,7 +61,7 @@ asdl-agent update install            # install a new release now
 asdl-agent auto-update on|off
 ```
 
-See the [command line docs](https://docs.asdl.website/hub/agent/cli/). The service itself:
+See the [command line docs](https://docs.asdl.online/hub/agent/cli/). The service itself:
 
 ```bash
 systemctl status 'asdl-agent-*'      # is it running?

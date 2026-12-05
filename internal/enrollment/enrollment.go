@@ -46,7 +46,7 @@ func Run(configPath string) (*config.Config, error) {
 	fmt.Println()
 
 	// Hub URL
-	fmt.Print("Hub URL (e.g. https://hub.asdl.website): ")
+	fmt.Print("Hub URL (e.g. https://hub.asdl.online): ")
 	hubURL, _ := reader.ReadString('\n')
 	hubURL = strings.TrimSpace(hubURL)
 	if hubURL == "" {

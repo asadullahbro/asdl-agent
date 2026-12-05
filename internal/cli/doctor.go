@@ -235,7 +235,7 @@ var localAddrs = func() ([]net.Addr, error) { return net.InterfaceAddrs() }
 // interface that's gone) means the agent can't be recognised.
 func (e *env) checkAddress(r *report, want string) {
 	if want == "" {
-		r.add(levelFail, "The agent's config has no vpn_ip, so it counts as not enrolled", "Add this machine as a node again: https://docs.asdl.website/hub/add-a-node/")
+		r.add(levelFail, "The agent's config has no vpn_ip, so it counts as not enrolled", "Add this machine as a node again: https://docs.asdl.online/hub/add-a-node/")
 		return
 	}
 	addrs, err := localAddrs()
@@ -275,7 +275,7 @@ func serviceHints() []string {
 		}
 	}
 	if len(units) == 0 {
-		return []string{"No asdl-agent service on this machine: add it as a node (https://docs.asdl.website/hub/add-a-node/)"}
+		return []string{"No asdl-agent service on this machine: add it as a node (https://docs.asdl.online/hub/add-a-node/)"}
 	}
 	hints := []string{strings.Join(units, "; ")}
 	return append(hints, "sudo systemctl restart 'asdl-agent*'", "journalctl -u 'asdl-agent*' -n 50")

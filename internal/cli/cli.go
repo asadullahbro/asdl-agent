@@ -43,7 +43,7 @@ Usage: asdl-agent <command> [arguments]
 
 On a machine with agents for more than one Hub, pick one with --hub <name>.
 Add --json to print the agent's answer.
-Docs: https://docs.asdl.website/hub/agent/cli/
+Docs: https://docs.asdl.online/hub/agent/cli/
 `
 
 type env struct {
