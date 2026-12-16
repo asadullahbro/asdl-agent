@@ -394,6 +394,9 @@ func selfUpdate(ctx context.Context, upd *updates.State, force bool) {
 	}()
 
 	binary := "asdl-agent-linux"
+	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
+		binary = "asdl-agent-arm64-linux"
+	}
 	checksumCmd := "sha256sum"
 
 	if runtime.GOOS == "darwin" {

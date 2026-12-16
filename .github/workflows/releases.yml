@@ -38,9 +38,10 @@ jobs:
         run: |
           mkdir -p bin
           GOOS=linux GOARCH=amd64 go build -ldflags "-X main.Version=${{ steps.tag.outputs.tag }}" -o bin/asdl-agent-linux ./cmd/agent
+          GOOS=linux GOARCH=arm64 go build -ldflags "-X main.Version=${{ steps.tag.outputs.tag }}" -o bin/asdl-agent-arm64-linux ./cmd/agent
           GOOS=darwin GOARCH=amd64 go build -ldflags "-X main.Version=${{ steps.tag.outputs.tag }}" -o bin/asdl-agent-mac ./cmd/agent
           GOOS=windows GOARCH=amd64 go build -ldflags "-X main.Version=${{ steps.tag.outputs.tag }}" -o bin/asdl-agent-windows.exe ./cmd/agent
-          cd bin && sha256sum asdl-agent-linux asdl-agent-mac asdl-agent-windows.exe > checksums.txt
+          cd bin && sha256sum asdl-agent-linux asdl-agent-arm64-linux asdl-agent-mac asdl-agent-windows.exe > checksums.txt
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -54,10 +55,12 @@ jobs:
 
             ### Download
             - asdl-agent-linux — Linux x86_64
+            - asdl-agent-arm64-linux — Linux arm64
             - asdl-agent-mac — macOS x86_64
             - asdl-agent-windows.exe — Windows x86_64
           files: |
             bin/asdl-agent-linux
+            bin/asdl-agent-arm64-linux
             bin/asdl-agent-mac
             bin/asdl-agent-windows.exe
             bin/checksums.txt
