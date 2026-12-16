@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/asdl/agent/internal/arch"
 	"github.com/asdl/agent/pkg/models"
 )
 
@@ -39,17 +40,22 @@ func Execute(ctx context.Context, job *models.Job, live io.Writer) *models.JobRe
 		log.Print(msg)
 	}
 
+	var found arch.Outcome // what the pull learned about the image's architecture
+	errorCode := ""
 	exit := func(code int) *models.JobResult {
 		status := "completed"
 		if code != 0 {
 			status = "failed"
 		}
 		return &models.JobResult{
-			JobID:    job.ID,
-			Status:   status,
-			Logs:     logBuf.String(),
-			ExitCode: code,
-			Duration: time.Since(started).Milliseconds(),
+			JobID:          job.ID,
+			Status:         status,
+			Logs:           logBuf.String(),
+			ExitCode:       code,
+			Duration:       time.Since(started).Milliseconds(),
+			ErrorCode:      errorCode,
+			ImageArch:      found.ImageArch,
+			ImagePlatforms: found.ImagePlatforms,
 		}
 	}
 
@@ -76,11 +82,18 @@ func Execute(ctx context.Context, job *models.Job, live io.Writer) *models.JobRe
 	if !imageReady {
 		// Method 0: pull from the registry the image came from
 		write("📥 Pulling %s...", imageName)
-		if out, err := runCmdStream(ctx, live, "docker", "pull", imageName); err == nil {
+		dk := arch.CLI{}
+		found = arch.Pull(ctx, dk, arch.DefaultEmulation(dk), arch.Native(), []string{imageName}, p.AllowEmulation, io.MultiWriter(&logBuf, live))
+		switch {
+		case found.ErrorCode != "":
+			errorCode = found.ErrorCode
+			write("❌ %s", found.Error)
+			return exit(1)
+		case found.PullErr != nil:
+			write("⚠️  docker pull failed: %v", found.PullErr)
+		default:
 			write("✅ Image pulled")
 			imageReady = true
-		} else {
-			write("⚠️  docker pull failed: %v\n%s", err, out)
 		}
 	}
 
@@ -105,6 +118,32 @@ func Execute(ctx context.Context, job *models.Job, live io.Writer) *models.JobRe
 		return exit(1)
 	}
 
+	// The image must run on this node: check before the container exists, so a wrong one never crash-loops.
+	if found.ImageArch == "" {
+		dk := arch.CLI{}
+		found.ImageArch = arch.ImageArch(ctx, dk, imageName)
+		if found.ImagePlatforms == nil {
+			found.ImagePlatforms = arch.ImagePlatforms(ctx, dk, imageName)
+		}
+	}
+	platform := ""
+	switch arch.Decide(arch.Native(), found.ImageArch, p.AllowEmulation) {
+	case arch.Refuse:
+		errorCode = arch.ErrorCodeMismatch
+		write("❌ %s", arch.MismatchMessage(found.ImageArch, arch.Native()))
+		runCmd(ctx, &logBuf, "docker", "rm", "-f", p.ContainerName)
+		return exit(1)
+	case arch.Emulate:
+		dk := arch.CLI{}
+		if err := arch.DefaultEmulation(dk).Ensure(ctx, found.ImageArch); err != nil {
+			errorCode = arch.ErrorCodeMismatch
+			write("❌ %v", err)
+			return exit(1)
+		}
+		platform = "linux/" + found.ImageArch
+		write("⚠️  %s is linux/%s and this node is %s: it runs emulated (slow)", imageName, found.ImageArch, arch.Native())
+	}
+
 	// Build docker run args
 	args := []string{"run", "-d", "--name", p.ContainerName, "--restart", "unless-stopped"}
 	for _, port := range p.Ports {
@@ -115,6 +154,9 @@ func Execute(ctx context.Context, job *models.Job, live io.Writer) *models.JobRe
 	}
 	for _, env := range p.EnvVars {
 		args = append(args, "-e", fmt.Sprintf("%s=%s", env.Key, env.Value))
+	}
+	if platform != "" {
+		args = append(args, "--platform", platform)
 	}
 	args = append(args, imageName)
 

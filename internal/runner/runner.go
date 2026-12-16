@@ -7,9 +7,12 @@ import (
     "io"
     "os"
     "os/exec"
+    "path/filepath"
+    "runtime"
     "sync"
     "time"
 
+    "github.com/asdl/agent/internal/arch"
     "github.com/asdl/agent/pkg/models"
 )
 
@@ -158,6 +161,19 @@ func (r *Runner) Execute(ctx context.Context, job *models.Job, live io.Writer) (
     for _, e := range job.Environment {
         env = append(env, e)
     }
+    // A deploy's script pulls and starts the image itself; its `docker` is the agent's shim, which refuses
+    // an image of the wrong architecture between the two (see package arch).
+    stateFile := filepath.Join(jobDir, "arch.json")
+    if job.Type == "deploy" && runtime.GOOS == "linux" {
+        allow := arch.AllowedByEnv(job.Environment) || (job.Payload != nil && job.Payload.AllowEmulation)
+        if shimEnv, ok := arch.InstallShim(filepath.Join(jobDir, "shim"), stateFile, allow); ok {
+            env = append(env, shimEnv...)
+        } else {
+            stateFile = ""
+        }
+    } else {
+        stateFile = ""
+    }
     cmd.Env = env
 
     // Capture output
@@ -247,13 +263,32 @@ func (r *Runner) Execute(ctx context.Context, job *models.Job, live io.Writer) (
         logBuffer.WriteString(fmt.Sprintf("\nSTDERR:\n%s\n", stderrBuf.String()))
     }
 
-    return &models.JobResult{
+    result := &models.JobResult{
         JobID:    job.ID,
         Status:   status,
         Logs:     logBuffer.String(),
         ExitCode: exitCode,
         Duration: duration,
-    }, nil
+    }
+    if stateFile != "" {
+        applyArchState(result, arch.ReadState(stateFile))
+    }
+    return result, nil
+}
+
+// applyArchState puts what the docker shim found into the job's result.
+func applyArchState(result *models.JobResult, st arch.State) {
+    if st.First != nil {
+        result.ImageArch = st.First.ImageArch
+        result.ImagePlatforms = st.First.ImagePlatforms
+    }
+    if st.ErrorCode != "" {
+        result.ErrorCode = st.ErrorCode
+        result.Status = "failed"
+        if result.ExitCode == 0 {
+            result.ExitCode = 1
+        }
+    }
 }
 
 func (r *Runner) GetJobStatus(jobID string) *models.JobResult {

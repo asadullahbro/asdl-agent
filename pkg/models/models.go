@@ -34,6 +34,7 @@ type Heartbeat struct {
     Timestamp    time.Time `json:"timestamp"`
     AgentVersion string      `json:"agent_version"`
     Containers   []Container `json:"containers"`
+    Architecture string      `json:"architecture,omitempty"`
 }
 
 // Container is one container on this node, as reported to the Hub.
@@ -83,6 +84,8 @@ type JobPayload struct {
     EnvVars       []EnvVar  `json:"env_vars"`
     Operation     string    `json:"operation"`
     MigrationID   string    `json:"migration_id"`
+    // AllowEmulation lets an image of another CPU architecture run here under QEMU.
+    AllowEmulation bool `json:"allow_emulation"`
 }
 
 type Job struct {
@@ -103,6 +106,12 @@ type JobResult struct {
     Logs     string `json:"logs"`
     ExitCode int    `json:"exit_code"`
     Duration int64  `json:"duration"`
+    // ErrorCode names why a job failed when the Hub should act on it, e.g. "arch_mismatch".
+    ErrorCode string `json:"error_code,omitempty"`
+    // ImageArch is the pulled image's architecture ("amd64", "arm64"); ImagePlatforms the
+    // linux platforms the registry has for it ("linux/amd64"). Set by deploy jobs.
+    ImageArch      string   `json:"image_arch,omitempty"`
+    ImagePlatforms []string `json:"image_platforms,omitempty"`
 }
 
 

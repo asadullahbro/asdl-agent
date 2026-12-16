@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/asdl/agent/internal/arch"
 	"github.com/asdl/agent/internal/cli"
 	"github.com/asdl/agent/internal/client"
 	"github.com/asdl/agent/internal/config"
@@ -40,6 +41,9 @@ const maxJobTime = 2 * time.Hour
 func main() {
 	// asdl-agent <command> is the command line; flags (as the service runs
 	// it), no arguments or "run" start the agent.
+	if len(os.Args) > 1 && os.Args[1] == arch.ShimCommand {
+		os.Exit(arch.RunShim(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	if cli.IsCommand(os.Args[1:]) {
 		os.Exit(cli.Run(os.Args[1:], Version))
 	}
@@ -333,6 +337,7 @@ func sendHeartbeat(ctx context.Context, mon *monitor.Monitor, cli *client.Client
 		return
 	}
 	heartbeat.AgentVersion = Version
+	heartbeat.Architecture = runtime.GOARCH
 	if containers, err := nodestate.Containers(ctx); err == nil {
 		heartbeat.Containers = containers
 	} else {
