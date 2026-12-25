@@ -110,7 +110,12 @@ func topProcesses(procDir string, n int) []models.ProcessUse {
 		if rest, ok := strings.CutPrefix(strings.SplitN(text, "\n", 2)[0], "Name:"); ok {
 			name = strings.TrimSpace(rest)
 		}
-		rss, swap := statusKB(text, "VmRSS"), statusKB(text, "VmSwap")
+		// RssAnon is the process's own (anonymous) resident memory. VmRSS also counts file-backed and shared pages,
+		// which every process of a program (a browser has dozens) counts again, so its sum overshoots real use.
+		rss, swap := statusKB(text, "RssAnon"), statusKB(text, "VmSwap")
+		if rss == 0 {
+			rss = statusKB(text, "VmRSS") // kernels before 4.5 have no RssAnon
+		}
 		if name == "" || (rss == 0 && swap == 0) {
 			continue
 		}
