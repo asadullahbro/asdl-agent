@@ -141,6 +141,7 @@ func (m *Monitor) GetHeartbeat() (*models.Heartbeat, error) {
 		PingLatency: pingLatency,
 		WiFiSignal:  wifiSignal,
 		Timestamp:   time.Now(),
+		Resources:   collectResources(),
 	}, nil
 }
 

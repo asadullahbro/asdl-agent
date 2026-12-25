@@ -35,6 +35,26 @@ type Heartbeat struct {
     AgentVersion string      `json:"agent_version"`
     Containers   []Container `json:"containers"`
     Architecture string      `json:"architecture,omitempty"`
+    // Resources is the swap, memory/disk pressure and biggest programs on this machine (Linux only).
+    Resources *NodeResources `json:"resources,omitempty"`
+}
+
+// ProcessUse is what one program (all processes with the same name) holds on this machine.
+type ProcessUse struct {
+    Name  string `json:"name"`
+    Count int    `json:"count"`
+    RSS   int64  `json:"rss"`  // resident memory in bytes
+    Swap  int64  `json:"swap"` // bytes pushed out to swap
+}
+
+// NodeResources is what a plain CPU/memory/disk reading does not show: swap, how long tasks wait for memory and
+// disk (Linux pressure stall information; -1 when the kernel does not report it), and the biggest programs.
+type NodeResources struct {
+    SwapTotal   int64        `json:"swap_total"`
+    SwapUsed    int64        `json:"swap_used"`
+    MemPressure float64      `json:"mem_pressure"`
+    IOPressure  float64      `json:"io_pressure"`
+    TopProcs    []ProcessUse `json:"top_procs"`
 }
 
 // Container is one container on this node, as reported to the Hub.
