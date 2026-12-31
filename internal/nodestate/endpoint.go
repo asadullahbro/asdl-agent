@@ -5,15 +5,12 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
-	"runtime"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/asdl/agent/internal/macos"
+	"github.com/asdl/agent/internal/mesh"
 )
 
 // The Hub sends its WireGuard address (WG_ENDPOINT) with every heartbeat
@@ -28,9 +25,6 @@ var (
 )
 
 var endpointLine = regexp.MustCompile(`(?m)^(\s*Endpoint\s*=\s*)(\S+)\s*$`)
-
-// wgConfigDirs are where the agent installer writes the tunnel's config.
-var wgConfigDirs = []string{"/etc/wireguard", "/usr/local/etc/wireguard", "/opt/homebrew/etc/wireguard"}
 
 // SyncWireGuardEndpoint points the tunnel that carries vpnIP at endpoint
 // (host:port) if it points elsewhere. It returns the old endpoint when it
@@ -51,20 +45,11 @@ func SyncWireGuardEndpoint(ctx context.Context, vpnIP, endpoint string) (string,
 		return "", fmt.Errorf("hub sent a bad WireGuard endpoint %q: %w", endpoint, err)
 	}
 
-	iface := wgInterface(ctx, vpnIP)
+	iface := mesh.InterfaceWith(vpnIP)
 	if iface == "" {
 		return "", nil // no tunnel found here (e.g. not Linux); leave it alone
 	}
-	path := ""
-	if runtime.GOOS == "darwin" { // the interface is utun<n>, whatever the config is called
-		path = macos.TunnelConfig(vpnIP, wgConfigDirs)
-	}
-	for _, dir := range wgConfigDirs {
-		if p := filepath.Join(dir, iface+".conf"); fileExists(p) {
-			path = p
-			break
-		}
-	}
+	path := mesh.FindConfig(vpnIP, mesh.ConfigDirs)
 	if path == "" {
 		return "", nil
 	}
@@ -88,17 +73,9 @@ func SyncWireGuardEndpoint(ctx context.Context, vpnIP, endpoint string) (string,
 		return "", fmt.Errorf("not switching WireGuard to %s: %w", endpoint, err)
 	}
 
-	// Live tunnel first: if wg refuses, the file stays as it was.
-	peers, err := exec.CommandContext(rctx, "wg", "show", iface, "peers").Output()
-	if err != nil {
-		return "", fmt.Errorf("wg show %s peers: %w", iface, err)
-	}
-	fields := strings.Fields(string(peers))
-	if len(fields) != 1 {
-		return "", fmt.Errorf("expected one peer (the Hub) on %s, found %d", iface, len(fields))
-	}
-	if out, err := exec.CommandContext(rctx, "wg", "set", iface, "peer", fields[0], "endpoint", endpoint).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("wg set endpoint: %s", strings.TrimSpace(string(out)))
+	// Live tunnel first: if WireGuard refuses, the file stays as it was.
+	if err := mesh.SetEndpoint(iface, endpoint); err != nil {
+		return "", fmt.Errorf("switching WireGuard to %s: %w", endpoint, err)
 	}
 
 	info, err := os.Stat(path)
@@ -116,29 +93,4 @@ func SyncWireGuardEndpoint(ctx context.Context, vpnIP, endpoint string) (string,
 	}
 	endpointApplied = endpoint
 	return old, nil
-}
-
-// wgInterface names the interface that holds vpnIP, or "" if none.
-func wgInterface(ctx context.Context, vpnIP string) string {
-	if runtime.GOOS == "darwin" {
-		return macos.InterfaceWith(vpnIP)
-	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	out, err := exec.CommandContext(ctx, "ip", "-o", "-4", "addr", "show").Output()
-	if err != nil {
-		return ""
-	}
-	for _, line := range strings.Split(string(out), "\n") {
-		f := strings.Fields(line)
-		if len(f) >= 4 && strings.HasPrefix(f[3], vpnIP+"/") {
-			return f[1]
-		}
-	}
-	return ""
-}
-
-func fileExists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
 }

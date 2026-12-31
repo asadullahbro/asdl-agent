@@ -23,10 +23,10 @@ import (
 	"github.com/asdl/agent/internal/client"
 	"github.com/asdl/agent/internal/config"
 	"github.com/asdl/agent/internal/dashboard"
-	"github.com/asdl/agent/internal/enrollment"
 	"github.com/asdl/agent/internal/failover"
 	"github.com/asdl/agent/internal/logstream"
 	"github.com/asdl/agent/internal/macos"
+	"github.com/asdl/agent/internal/mesh"
 	"github.com/asdl/agent/internal/monitor"
 	"github.com/asdl/agent/internal/nodestate"
 	"github.com/asdl/agent/internal/runner"
@@ -58,7 +58,6 @@ func main() {
 	configPath := flag.String("config", config.DefaultConfigPath, "Path to config file")
 	hubURL := flag.String("hub-url", "", "Hub URL (overrides config)")
 	vpnIP := flag.String("vpn-ip", "", "VPN IP (overrides config)")
-	enroll := flag.Bool("enroll", false, "Run enrollment flow")
 	flag.Parse()
 
 	cfg, err := config.Load(*configPath)
@@ -87,15 +86,8 @@ func main() {
 		cfg.VPNIP = *vpnIP
 	}
 
-	// Run enrollment if flagged or not yet enrolled
-	if *enroll || !cfg.IsEnrolled() {
-		cfg, err = enrollment.Run(*configPath)
-		if err != nil {
-			log.Fatalf("Enrollment failed: %v", err)
-		}
-		// Wait for WireGuard to stabilize
-		log.Println("⏳ Waiting for WireGuard mesh to stabilize...")
-		time.Sleep(3 * time.Second)
+	if !cfg.IsEnrolled() {
+		log.Fatalf("%s doesn't connect this machine to a Hub. Add it with the command under Settings → Node enrollment on the Hub.", *configPath)
 	}
 
 	log.Printf("Starting ASDL Agent %s", Version)
@@ -117,7 +109,7 @@ func main() {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	dash.SetNodeState(conn, func() (time.Time, error) { return nodestate.WireGuardHandshake(ctx, cfg.VPNIP) })
+	dash.SetNodeState(conn, func() (time.Time, error) { return mesh.LastHandshake(cfg.VPNIP) })
 	dash.SetActions(dashboard.Actions{
 		CheckForUpdate: func() { go selfUpdate(ctx, upd, false) },
 		InstallUpdate:  func() { go selfUpdate(ctx, upd, true) },
@@ -154,9 +146,7 @@ func run(ctx context.Context, cfg *config.Config,
 	mon *monitor.Monitor, rnr *runner.Runner, cli *client.Client,
 	jobHistory *dashboard.RingBuffer, upd *updates.State, conn *nodestate.Connection) error {
 
-	if err := macos.EnsureTunnel(ctx, cfg.VPNIP); err != nil {
-		log.Printf("⚠️ %v", err)
-	}
+	mesh.RestartOutdated(cfg.VPNIP)
 
 	// Get system info and register
 	info, err := mon.GetSystemInfo()
@@ -339,9 +329,6 @@ func heartbeatLoop(ctx context.Context, interval time.Duration,
 
 func sendHeartbeat(ctx context.Context, mon *monitor.Monitor, cli *client.Client, conn *nodestate.Connection) {
 	macos.FindDocker()
-	if err := macos.EnsureTunnel(ctx, conn.VPNIP); err != nil {
-		log.Printf("⚠️ %v", err)
-	}
 	heartbeat, err := mon.GetHeartbeat()
 	if err != nil {
 		log.Printf("Failed to get heartbeat: %v", err)

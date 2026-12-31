@@ -35,6 +35,7 @@ Usage: asdl-agent <command> [arguments]
   update                   Is a new agent release out?
   update install           Install it now
   auto-update on|off       Install new releases by itself, or not
+  tunnel                   The WireGuard tunnel to the Hub (sudo)
   service status|restart|logs   The agent's service (restart: sudo); logs -f follows it
   config                   The agent's settings (sudo)
   config set [KEY=VALUE]   Change settings (asks which, if none given), then restart
@@ -117,6 +118,10 @@ func (e *env) run(cmd string, args []string) error {
 		return e.service(args)
 	case "config":
 		return e.config(args)
+	case "tunnel":
+		return e.tunnel(args)
+	case "enroll":
+		return e.enroll(args)
 	}
 	a, err := e.findAgent()
 	if err != nil {

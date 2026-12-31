@@ -93,48 +93,6 @@ func Restart(ctx context.Context, name string) error {
 	return nil
 }
 
-// WireGuardHandshake returns the most recent handshake on the WireGuard
-// interface that carries vpnIP (the tunnel to the Hub), or zero if none.
-func WireGuardHandshake(ctx context.Context, vpnIP string) (time.Time, error) {
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	target := "all"
-	// On Linux, find the interface with our address; elsewhere read all.
-	if out, err := exec.CommandContext(ctx, "ip", "-o", "-4", "addr", "show").Output(); err == nil {
-		for _, line := range strings.Split(string(out), "\n") {
-			f := strings.Fields(line)
-			if len(f) >= 4 && strings.HasPrefix(f[3], vpnIP+"/") {
-				target = f[1]
-				break
-			}
-		}
-	}
-	out, err := exec.CommandContext(ctx, "wg", "show", target, "latest-handshakes").Output()
-	if err != nil {
-		return time.Time{}, fmt.Errorf("wg show: %w", err)
-	}
-	return latestHandshake(out), nil
-}
-
-// latestHandshake reads `wg show <iface|all> latest-handshakes` output: the
-// last field of each line is a unix time (0 = never).
-func latestHandshake(out []byte) time.Time {
-	var latest int64
-	for _, line := range strings.Split(strings.TrimSpace(string(out)), "\n") {
-		f := strings.Fields(line)
-		if len(f) == 0 {
-			continue
-		}
-		if ts, err := strconv.ParseInt(f[len(f)-1], 10, 64); err == nil && ts > latest {
-			latest = ts
-		}
-	}
-	if latest == 0 {
-		return time.Time{}
-	}
-	return time.Unix(latest, 0)
-}
-
 // Connection remembers how talking to the Hub has gone.
 type Connection struct {
 	// VPNIP is this node's mesh address: it picks out the tunnel to the Hub.

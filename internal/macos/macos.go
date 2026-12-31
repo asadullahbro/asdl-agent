@@ -1,20 +1,15 @@
 // Package macos holds what a Mac needs that Linux gives the agent for free. launchd starts the agent with
-// only the system folders on its PATH and no HOME, Docker's socket belongs to whoever runs Docker, and
-// nothing starts a WireGuard tunnel at boot. On other systems its functions do nothing.
+// only the system folders on its PATH and no HOME, and Docker belongs to whoever runs it. On other systems its
+// functions do nothing.
 package macos
 
 import (
-	"net"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 )
 
-// ConfigDirs are where WireGuard configs live on a Mac.
-var ConfigDirs = []string{"/usr/local/etc/wireguard", "/opt/homebrew/etc/wireguard", "/etc/wireguard"}
-
-// toolDirs hold docker, wg and wg-quick. They go before the system's: wg-quick needs a newer bash than macOS has.
+// toolDirs hold docker, depending on who installed it.
 var toolDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/Applications/Docker.app/Contents/Resources/bin"}
 
 // withToolDirs is path with the tool folders it lacks in front.
@@ -57,43 +52,6 @@ func findSocket(standard, homes string) string {
 func isSocket(p string) bool {
 	fi, err := os.Stat(p) // follows Docker Desktop's link, which dangles while it isn't running
 	return err == nil && fi.Mode()&os.ModeSocket != 0
-}
-
-var addressLine = regexp.MustCompile(`(?mi)^\s*Address\s*=\s*(.+)$`)
-
-// TunnelConfig is the WireGuard config that gives this machine vpnIP, "" if there is none.
-func TunnelConfig(vpnIP string, dirs []string) string {
-	for _, dir := range dirs {
-		files, _ := filepath.Glob(filepath.Join(dir, "*.conf"))
-		for _, f := range files {
-			data, err := os.ReadFile(f)
-			if err != nil {
-				continue
-			}
-			for _, m := range addressLine.FindAllStringSubmatch(string(data), -1) {
-				for _, a := range strings.Split(m[1], ",") {
-					if ip, _, _ := strings.Cut(strings.TrimSpace(a), "/"); ip == vpnIP {
-						return f
-					}
-				}
-			}
-		}
-	}
-	return ""
-}
-
-// InterfaceWith names the network interface that has ip, "" if none does.
-func InterfaceWith(ip string) string {
-	ifaces, _ := net.Interfaces()
-	for _, i := range ifaces {
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			if n, ok := a.(*net.IPNet); ok && n.IP.String() == ip {
-				return i.Name
-			}
-		}
-	}
-	return ""
 }
 
 // Docker on a Mac runs in a virtual machine that sees only some of the Mac's folders, /Users among them. The

@@ -135,7 +135,7 @@ func (e *env) doctor() error {
 			r.ok("WireGuard tunnel is up (handshake %s)", ago(t))
 		}
 	} else if msg := str(conn["wg_error"]); msg != "" {
-		r.add(levelWarn, "Can't read the WireGuard state: "+msg, "sudo wg show")
+		r.add(levelWarn, "Can't read the WireGuard state: "+msg, "sudo asdl-agent tunnel")
 	}
 	e.checkAddress(r, str(s["vpn_ip"]))
 	e.checkHub(r, hubURL)

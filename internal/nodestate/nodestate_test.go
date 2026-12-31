@@ -2,7 +2,6 @@ package nodestate
 
 import (
 	"testing"
-	"time"
 )
 
 func TestParseDockerPS(t *testing.T) {
@@ -27,15 +26,5 @@ func TestValidContainerName(t *testing.T) {
 		if ValidContainerName(name) != ok {
 			t.Errorf("ValidContainerName(%q) = %v", name, !ok)
 		}
-	}
-}
-
-func TestLatestHandshake(t *testing.T) {
-	out := []byte("asdl0\tPEERKEY1=\t1790000000\nasdl0\tPEERKEY2=\t1790000500\n")
-	if got := latestHandshake(out); !got.Equal(time.Unix(1790000500, 0)) {
-		t.Errorf("got %v", got)
-	}
-	if !latestHandshake([]byte("PEER=\t0\n")).IsZero() {
-		t.Error("never = zero time")
 	}
 }

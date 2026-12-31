@@ -1,18 +1,14 @@
 package macos
 
 import (
-	"context"
-	"fmt"
 	"log"
 	"os"
-	"os/exec"
 	"strings"
 	"sync"
 	"syscall"
-	"time"
 )
 
-// Setup makes the agent's own environment, and that of every job, fit to find docker and WireGuard's tools.
+// Setup makes the agent's own environment, and that of every job, fit to find docker.
 func Setup() {
 	os.Setenv("PATH", withToolDirs(os.Getenv("PATH"), toolDirs))
 	if os.Getenv("HOME") == "" {
@@ -91,37 +87,6 @@ func FindDocker() {
 	}
 	os.Setenv("DOCKER_HOST", want)
 	log.Printf("Using Docker at %s", want)
-}
-
-var tunnelMu sync.Mutex
-
-// EnsureTunnel starts the tunnel that carries vpnIP if it isn't up: after a reboot nothing else does.
-func EnsureTunnel(ctx context.Context, vpnIP string) error {
-	tunnelMu.Lock()
-	defer tunnelMu.Unlock()
-	if vpnIP == "" || InterfaceWith(vpnIP) != "" {
-		return nil
-	}
-	conf := TunnelConfig(vpnIP, ConfigDirs)
-	if conf == "" {
-		return fmt.Errorf("no WireGuard config here has the address %s", vpnIP)
-	}
-	ctx, cancel := context.WithTimeout(ctx, time.Minute)
-	defer cancel()
-	_ = wgQuick(ctx, "down", conf).Run() // clears what a tunnel that died left behind
-	if out, err := wgQuick(ctx, "up", conf).CombinedOutput(); err != nil {
-		return fmt.Errorf("could not start the WireGuard tunnel: %v: %s", err, strings.TrimSpace(string(out)))
-	}
-	log.Printf("Started the WireGuard tunnel (%s)", conf)
-	return nil
-}
-
-// wgQuick runs in a session of its own, or launchd would stop the tunnel together with the agent.
-func wgQuick(ctx context.Context, action, conf string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "wg-quick", action, conf)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.WaitDelay = 5 * time.Second // the tunnel's own processes may keep the output open
-	return cmd
 }
 
 // Translated reports whether this is the Intel agent running on Apple Silicon.

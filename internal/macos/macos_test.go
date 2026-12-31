@@ -43,28 +43,6 @@ func TestFindSocket(t *testing.T) {
 	}
 }
 
-func TestTunnelConfig(t *testing.T) {
-	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "other.conf"), []byte("[Interface]\nAddress = 10.101.0.20/24\n"), 0600)
-	want := filepath.Join(dir, "asdl-hub.conf")
-	os.WriteFile(want, []byte("[Interface]\nPrivateKey = x\nAddress = fd00::2/64, 10.101.0.2/24\n"), 0600)
-	if got := TunnelConfig("10.101.0.2", []string{"/nope", dir}); got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if got := TunnelConfig("10.101.0.3", []string{dir}); got != "" {
-		t.Errorf("got %q for an address no config has", got)
-	}
-}
-
-func TestInterfaceWith(t *testing.T) {
-	if InterfaceWith("127.0.0.1") == "" {
-		t.Error("the loopback interface was not found")
-	}
-	if got := InterfaceWith("192.0.2.1"); got != "" {
-		t.Errorf("got %q", got)
-	}
-}
-
 func TestDataDirReachesDocker(t *testing.T) {
 	dir, _ := filepath.EvalSymlinks(t.TempDir())
 	link, target := filepath.Join(dir, "var/lib/asdl"), filepath.Join(dir, "Users/Shared/asdl")
