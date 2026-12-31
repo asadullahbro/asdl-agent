@@ -31,7 +31,7 @@ func TestJobSlots_CeilingAndDrain(t *testing.T) {
 	drainPoll = 10 * time.Millisecond
 	s.tryStart()
 	go func() { time.Sleep(50 * time.Millisecond); s.done() }()
-	s.drain(0, time.Second)
+	s.drain(context.Background(), 0, time.Second)
 	if s.active != 0 {
 		t.Fatalf("drain returned with %d job(s) running", s.active)
 	}

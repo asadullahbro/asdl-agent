@@ -108,11 +108,15 @@ func main() {
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
+	// Heartbeats and updates: an uninstall ends these before the agent itself
+	background, stopBackground := context.WithCancel(ctx)
+	defer stopBackground()
+	bye := newSelfUninstall(*configPath, stopBackground)
 
 	dash.SetNodeState(conn, func() (time.Time, error) { return mesh.LastHandshake(cfg.VPNIP) })
 	dash.SetActions(dashboard.Actions{
-		CheckForUpdate: func() { go selfUpdate(ctx, upd, false) },
-		InstallUpdate:  func() { go selfUpdate(ctx, upd, true) },
+		CheckForUpdate: func() { go selfUpdate(background, upd, false) },
+		InstallUpdate:  func() { go selfUpdate(background, upd, true) },
 		SetMaintenance: func(on bool) (*models.MaintenanceResult, error) {
 			res, err := cli.SetMaintenance(on)
 			if err == nil {
@@ -128,6 +132,9 @@ func main() {
 	go func() {
 		<-sigChan
 		log.Println("Received shutdown signal")
+		if bye.wait() { // the uninstall ends with this signal; the tunnel to the Hub is gone
+			os.Exit(0)
+		}
 		// Tell the Hub this is on purpose, so the outage isn't held against the node.
 		if err := cli.GoingAway(3 * time.Second); err != nil {
 			log.Printf("Could not tell the Hub this agent is stopping: %v", err)
@@ -137,9 +144,13 @@ func main() {
 
 	stopTunnel := func() {}
 	if cfg.Tunnel != "" {
-		stopTunnel = mesh.Keep(cfg.Tunnel)
+		stopTunnel = sync.OnceFunc(mesh.Keep(cfg.Tunnel))
 	}
-	err = run(ctx, cfg, mon, rnr, cli, jobHistory, upd, conn)
+	bye.stopTunnel = stopTunnel
+	err = run(ctx, background, cfg, mon, rnr, cli, jobHistory, upd, conn, bye)
+	if bye.wait() {
+		os.Exit(0)
+	}
 	stopTunnel()
 	if err != nil {
 		log.Fatalf("Agent failed: %v", err)
@@ -148,9 +159,10 @@ func main() {
 	log.Println("Agent stopped")
 }
 
-func run(ctx context.Context, cfg *config.Config,
+// run works for the Hub until ctx ends. Heartbeats and updates end with background, which an uninstall stops first.
+func run(ctx, background context.Context, cfg *config.Config,
 	mon *monitor.Monitor, rnr *runner.Runner, cli *client.Client,
-	jobHistory *dashboard.RingBuffer, upd *updates.State, conn *nodestate.Connection) error {
+	jobHistory *dashboard.RingBuffer, upd *updates.State, conn *nodestate.Connection, bye *selfUninstall) error {
 
 	// Get system info and register
 	info, err := mon.GetSystemInfo()
@@ -180,7 +192,7 @@ func run(ctx context.Context, cfg *config.Config,
 	// and a deploy can take minutes (image pulls); if heartbeats shared the
 	// loop the Hub would see the node go silent mid-deploy, mark it offline
 	// and fail its apps over.
-	go heartbeatLoop(ctx, cfg.Interval, mon, cli, conn)
+	go heartbeatLoop(background, cfg.Interval, mon, cli, conn)
 
 	jobTicker := time.NewTicker(5 * time.Second)
 	defer jobTicker.Stop()
@@ -190,7 +202,7 @@ func run(ctx context.Context, cfg *config.Config,
 	defer updateTicker.Stop()
 
 	// Also check immediately on startup
-	go selfUpdate(ctx, upd, false)
+	go selfUpdate(background, upd, false)
 
 	for {
 		select {
@@ -198,7 +210,7 @@ func run(ctx context.Context, cfg *config.Config,
 			return ctx.Err()
 
 		case <-updateTicker.C:
-			go selfUpdate(ctx, upd, false)
+			go selfUpdate(background, upd, false)
 
 		case <-jobTicker.C:
 			// Claim jobs until the Hub has none this node may start now. The Hub decides how many run at once
@@ -215,7 +227,7 @@ func run(ctx context.Context, cfg *config.Config,
 				}
 				go func(job *models.Job) {
 					defer slots.done()
-					runJob(ctx, job, rnr, cli, jobHistory, upd)
+					runJob(ctx, job, rnr, cli, jobHistory, upd, bye)
 				}(job)
 			}
 		}
@@ -224,8 +236,13 @@ func run(ctx context.Context, cfg *config.Config,
 
 // runJob runs one claimed job and reports its result to the Hub.
 func runJob(ctx context.Context, job *models.Job, rnr *runner.Runner, cli *client.Client,
-	jobHistory *dashboard.RingBuffer, upd *updates.State) {
+	jobHistory *dashboard.RingBuffer, upd *updates.State, bye *selfUninstall) {
 	log.Printf("Claimed job: %s (%s)", job.ID, job.Type)
+	// Not job.Command: that only tells agents from before this job type to fail.
+	if job.Type == "agent_uninstall" {
+		bye.run(ctx, job, cli, jobHistory)
+		return
+	}
 	// The Hub can update the agent even with automatic updates off.
 	if job.Type == "agent_update" {
 		upd.Started("latest", updates.SourceHub)
@@ -284,7 +301,7 @@ func runJob(ctx context.Context, job *models.Job, rnr *runner.Runner, cli *clien
 	// else anyway: a restart would cut it off and its result would never reach the Hub.
 	if job.Type == "agent_update" && result.Status == "completed" {
 		log.Println("🔄 Agent update complete, restarting process...")
-		slots.drain(1, maxJobTime) // 1: this job
+		slots.drain(ctx, 1, maxJobTime) // 1: this job
 		time.Sleep(1 * time.Second)
 		if err := syscall.Exec(os.Args[0], os.Args, os.Environ()); err != nil {
 			log.Printf("⚠️ Self-restart failed: %v", err)
@@ -362,6 +379,9 @@ func sendHeartbeat(ctx context.Context, mon *monitor.Monitor, cli *client.Client
 		log.Printf("Heartbeat failed: %v", err)
 		return
 	}
+	if ctx.Err() != nil {
+		return // stopping or uninstalling: don't write to the tunnel's config now
+	}
 	conn.HeartbeatOK(reply)
 	if reply != nil && reply.WireGuardEndpoint != "" {
 		if old, err := nodestate.SyncWireGuardEndpoint(ctx, conn.VPNIP, reply.WireGuardEndpoint); err != nil {
@@ -386,6 +406,9 @@ func selfUpdate(ctx context.Context, upd *updates.State, force bool) {
 		return
 	}
 	defer updateMu.Unlock()
+	if ctx.Err() != nil {
+		return // the agent is being uninstalled
+	}
 	latest, err := getLatestVersion()
 	upd.Checked(latest, err)
 	if err != nil {
@@ -476,7 +499,11 @@ func selfUpdate(ctx context.Context, upd *updates.State, force bool) {
 
 	log.Printf("✅ Updated to %s, restarting once running jobs finish...", latest)
 	// A restart cuts off running jobs and loses their results; claim nothing new and let them finish first.
-	slots.drain(0, maxJobTime)
+	slots.drain(ctx, 0, maxJobTime)
+	if ctx.Err() != nil { // the agent stops or is being uninstalled: don't start it again
+		slots.resume()
+		return
+	}
 	time.Sleep(1 * time.Second)
 	if err := syscall.Exec(os.Args[0], os.Args, os.Environ()); err != nil {
 		log.Printf("⚠️ Restart after update failed: %v", err)
