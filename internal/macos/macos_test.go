@@ -75,7 +75,13 @@ func TestDataDirReachesDocker(t *testing.T) {
 	}
 	os.MkdirAll(filepath.Join(link, "plugins/p"), 0755)
 	args := []string{"run", "-v", link + "/plugins/p:/data:ro", "-v", "named:/x", "-v", "/missing:/y", "img", link + ":z"}
-	got := RealVolumes(args)
+	got, hosts := realVolumes(args)
+	if len(hosts) != 1 || hosts[0] != target+"/plugins/p" {
+		t.Errorf("mounted folders: %v", hosts)
+	}
+	if err := giveTo(hosts[0], os.Getuid()); err != nil {
+		t.Error(err)
+	}
 	want := []string{"run", "-v", target + "/plugins/p:/data:ro", "-v", "named:/x", "-v", "/missing:/y", "img", link + ":z"}
 	for i := range want {
 		if got[i] != want[i] {

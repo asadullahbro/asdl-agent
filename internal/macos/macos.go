@@ -107,10 +107,10 @@ func linkDataDir(link, target string) error {
 	if _, err := os.Lstat(link); err == nil {
 		return nil
 	}
-	if err := os.MkdirAll(target, 0711); err != nil {
+	if err := os.MkdirAll(target, 0700); err != nil {
 		return err
 	}
-	if err := os.Chmod(target, 0711); err != nil {
+	if err := os.Chmod(target, 0700); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(link), 0755); err != nil {
@@ -119,10 +119,10 @@ func linkDataDir(link, target string) error {
 	return os.Symlink(target, link)
 }
 
-// RealVolumes replaces links in the host folders of docker's -v options with where they lead: the virtual
-// machine can't follow them.
-func RealVolumes(args []string) []string {
-	out := append([]string(nil), args...)
+// realVolumes replaces links in the host folders of docker's -v options with where they lead: the virtual
+// machine can't follow them. It also returns those folders.
+func realVolumes(args []string) (out, hosts []string) {
+	out = append(out, args...)
 	for i := 1; i < len(out); i++ {
 		if out[i-1] != "-v" && out[i-1] != "--volume" {
 			continue
@@ -133,7 +133,18 @@ func RealVolumes(args []string) []string {
 		}
 		if real, err := filepath.EvalSymlinks(host); err == nil {
 			out[i] = real + ":" + rest
+			hosts = append(hosts, real)
 		}
 	}
-	return out
+	return out, hosts
+}
+
+// giveTo makes uid the owner of path and everything in it, without following links out of it.
+func giveTo(path string, uid int) error {
+	return filepath.WalkDir(path, func(p string, _ os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Lchown(p, uid, -1)
+	})
 }

@@ -28,6 +28,45 @@ func LinkDataDir() {
 	}
 }
 
+// PrepareVolumes readies a docker run for the virtual machine: it gets the real paths of the folders to mount.
+// Docker reads and writes them as the user who runs it, not as root, so the Hub's are handed to that user.
+func PrepareVolumes(args []string) []string {
+	args, hosts := realVolumes(args)
+	uid := dockerUser()
+	if uid <= 0 {
+		return args
+	}
+	for _, h := range hosts {
+		if !strings.HasPrefix(h, sharedDir+"/") {
+			continue
+		}
+		if err := os.Lchown(sharedDir, uid, -1); err != nil {
+			log.Printf("⚠️ %v", err)
+		}
+		if err := giveTo(h, uid); err != nil {
+			log.Printf("⚠️ %v", err)
+		}
+	}
+	return args
+}
+
+// dockerUser is the owner of Docker's socket, -1 if unknown.
+func dockerUser() int {
+	path := "/var/run/docker.sock"
+	if h, ok := strings.CutPrefix(os.Getenv("DOCKER_HOST"), "unix://"); ok {
+		path = h
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return -1
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok {
+		return -1
+	}
+	return int(st.Uid)
+}
+
 var dockerMu sync.Mutex
 var dockerFound string // the DOCKER_HOST set here; one from outside is left alone
 
