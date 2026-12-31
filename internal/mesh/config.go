@@ -1,7 +1,8 @@
-// Package mesh is the node's end of the Hub's WireGuard network. `asdl-agent tunnel run` keeps the tunnel up as
-// a service of its own, so updating or restarting the agent doesn't cut off the node's apps. It uses the
-// WireGuard in Linux's kernel, and the one built into the agent where there is none (macOS, old kernels), so
-// nothing has to be installed. Nodes added before it existed go on using wg-quick; the rest works with both.
+// Package mesh is the node's end of the Hub's WireGuard network. The agent keeps the tunnel up with a
+// helper process (`asdl-agent tunnel run`), which outlives the agent replacing itself with a new version, so
+// that updates don't cut off the node's apps. It uses the WireGuard in Linux's kernel, and the one built into
+// the agent where there is none (macOS, old kernels), so nothing has to be installed. Nodes added before it
+// existed go on using wg-quick; the rest works with both.
 package mesh
 
 import (

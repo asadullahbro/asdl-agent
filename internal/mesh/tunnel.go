@@ -14,7 +14,6 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"syscall"
 	"time"
 
 	"golang.zx2c4.com/wireguard/conn"
@@ -33,23 +32,25 @@ const (
 	redialGap  = 30 * time.Second
 )
 
-// Run keeps the tunnel of the config at path up until ctx ends.
+// Run keeps the tunnel of the config at path up until ctx ends. A tunnel in the kernel stays when it returns.
 func Run(ctx context.Context, path string) error {
 	cfg, err := loadConfig(path)
 	if err != nil {
 		return err
 	}
 	name := strings.TrimSuffix(filepath.Base(path), ".conf")
-	l, err := openLink(name)
+	l, err := openLink(name, cfg)
 	if err != nil {
 		return err
 	}
 	defer l.close()
-	if err := l.setAddress(cfg); err != nil {
-		return err
-	}
-	if err := configure(l.iface, cfg); err != nil {
-		return err
+	if !l.adopted {
+		if err := l.setAddress(cfg); err != nil {
+			return err
+		}
+		if err := configure(l.iface, cfg); err != nil {
+			return err
+		}
 	}
 	forget := remember(name, l.dev != nil)
 	defer forget()
@@ -61,7 +62,7 @@ func Run(ctx context.Context, path string) error {
 	for {
 		p, err := hubPeer(l.iface)
 		if err != nil {
-			return err // the interface is gone: the service starts over
+			return err // the interface is gone: the agent starts this over
 		}
 		if InterfaceWith(cfg.Address.Addr().String()) != l.iface {
 			log.Printf("The address %s went missing, adding it again", cfg.Address)
@@ -125,10 +126,11 @@ func configure(iface string, cfg *Config) error {
 
 // link is the tunnel's network interface.
 type link struct {
-	iface string
-	dev   *device.Device // the built-in WireGuard; nil when the kernel does the work
-	uapi  net.Listener
-	died  chan error
+	iface   string
+	adopted bool           // it was up and configured already
+	dev     *device.Device // the built-in WireGuard; nil when the kernel does the work
+	uapi    net.Listener
+	died    chan error
 }
 
 func (l *link) kind() string {
@@ -186,9 +188,7 @@ func (l *link) close() {
 	if l.dev != nil {
 		l.uapi.Close()
 		l.dev.Close()
-		return
 	}
-	l.removeKernel()
 }
 
 func command(name string, args ...string) error {
@@ -200,8 +200,7 @@ func command(name string, args ...string) error {
 	return nil
 }
 
-// A tunnel goes on running the program it started with when the agent updates itself. runDir says what each
-// runs, so that the updated agent can restart one whose WireGuard is out of date.
+// runDir says which process runs each tunnel, for the agent that takes over after an update.
 var runDir = "/var/run/asdl-tunnel"
 
 type running struct {
@@ -210,7 +209,7 @@ type running struct {
 	Version string `json:"version"`
 }
 
-// kernelVersion changes when tunnels on the kernel's WireGuard should restart too.
+// kernelVersion changes when tunnels on the kernel's WireGuard should restart too when the agent updates.
 const kernelVersion = "1"
 
 func tunnelVersion(builtIn bool) string {
@@ -238,38 +237,4 @@ func remember(name string, builtIn bool) (forget func()) {
 		log.Printf("⚠️ %v", err)
 	}
 	return func() { os.Remove(path) }
-}
-
-// RestartOutdated stops the tunnel that carries vpnIP if it runs an older WireGuard than this program has; its
-// service starts it again at once. It waits for it to be back.
-func RestartOutdated(vpnIP string) {
-	conf := FindConfig(vpnIP, ConfigDirs)
-	if conf == "" {
-		return
-	}
-	data, err := os.ReadFile(filepath.Join(runDir, strings.TrimSuffix(filepath.Base(conf), ".conf")+".json"))
-	if err != nil {
-		return // wg-quick's, or not running
-	}
-	var r running
-	if json.Unmarshal(data, &r) != nil || r.PID <= 1 || r.Version == tunnelVersion(r.BuiltIn) {
-		return
-	}
-	// The number may belong to another program by now
-	out, err := exec.Command("ps", "-o", "command=", "-p", fmt.Sprint(r.PID)).Output()
-	if err != nil || !strings.Contains(string(out), " tunnel run ") {
-		return
-	}
-	log.Printf("Restarting the tunnel to update its WireGuard")
-	if err := syscall.Kill(r.PID, syscall.SIGTERM); err != nil {
-		log.Printf("⚠️ %v", err)
-		return
-	}
-	for range 30 {
-		time.Sleep(time.Second)
-		if InterfaceWith(vpnIP) != "" {
-			return
-		}
-	}
-	log.Printf("⚠️ The tunnel did not come back")
 }

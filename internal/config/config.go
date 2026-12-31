@@ -20,6 +20,8 @@ type Config struct {
 	WorkDir  string        `yaml:"work_dir"`
 	MaxJobs  int           `yaml:"max_jobs"`
 	Enrolled bool          `yaml:"enrolled"`
+	// Tunnel is the WireGuard config of the tunnel the agent keeps up; empty when wg-quick does (older nodes).
+	Tunnel string `yaml:"tunnel,omitempty"`
 	Dashboard DashboardConfig `yaml:"dashboard"`
 }
 type DashboardConfig struct {

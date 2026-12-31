@@ -135,7 +135,13 @@ func main() {
 		cancel()
 	}()
 
-	if err := run(ctx, cfg, mon, rnr, cli, jobHistory, upd, conn); err != nil {
+	stopTunnel := func() {}
+	if cfg.Tunnel != "" {
+		stopTunnel = mesh.Keep(cfg.Tunnel)
+	}
+	err = run(ctx, cfg, mon, rnr, cli, jobHistory, upd, conn)
+	stopTunnel()
+	if err != nil {
 		log.Fatalf("Agent failed: %v", err)
 	}
 
@@ -146,8 +152,6 @@ func run(ctx context.Context, cfg *config.Config,
 	mon *monitor.Monitor, rnr *runner.Runner, cli *client.Client,
 	jobHistory *dashboard.RingBuffer, upd *updates.State, conn *nodestate.Connection) error {
 
-	mesh.RestartOutdated(cfg.VPNIP)
-
 	// Get system info and register
 	info, err := mon.GetSystemInfo()
 	if err != nil {
@@ -156,8 +160,19 @@ func run(ctx context.Context, cfg *config.Config,
 	info.VPNIP = cfg.VPNIP
 	info.Version = Version
 
-	if err := cli.Register(info); err != nil {
-		return err
+	// Keep trying here: the tunnel may still be coming up, and it would go down with the agent.
+	for wait := 2 * time.Second; ; wait = min(wait*2, 30*time.Second) {
+		err := cli.Register(info)
+		if err == nil {
+			break
+		}
+		conn.HeartbeatFailed(err)
+		log.Printf("Could not register with the Hub yet (%v); trying again in %s", err, wait)
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(wait):
+		}
 	}
 	log.Printf("Registered with hub")
 

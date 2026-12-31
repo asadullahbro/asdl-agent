@@ -162,7 +162,8 @@ var agentSettings = map[string]struct{ desc, risk string }{
 	"dashboard.port": {desc: "port of the local dashboard (and this command line's connection)"},
 	"hub_url":        {desc: "the Hub's address on the mesh", risk: "the agent stops reaching the Hub if it's wrong"},
 	"vpn_ip":         {desc: "this node's mesh address", risk: "it must match the WireGuard interface, or the Hub won't recognise this node"},
-	"enrolled":       {desc: "whether enrollment finished", risk: "false makes the agent enroll again on its next start"},
+	"tunnel":         {desc: "WireGuard config of the tunnel the agent keeps up", risk: "without it the node only reaches the Hub if something else runs the tunnel"},
+	"enrolled":       {desc: "whether enrollment finished", risk: "the agent doesn't start when it is false"},
 }
 
 // mapping finds (or with create, adds) the value node for a dotted key.

@@ -15,7 +15,7 @@ import (
 	"github.com/asdl/agent/internal/monitor"
 )
 
-// tunnel is `asdl-agent tunnel`; its service runs `tunnel run <config>`.
+// tunnel is `asdl-agent tunnel`; the agent runs `tunnel run <config>`.
 func (e *env) tunnel(args []string) error {
 	if len(args) == 2 && args[0] == "run" {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

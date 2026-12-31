@@ -1,8 +1,6 @@
 package mesh
 
-func openLink(string) (*link, error) { return builtIn("utun") } // macOS picks the number
-
-func (l *link) removeKernel() {}
+func openLink(string, *Config) (*link, error) { return builtIn("utun") } // macOS picks the number
 
 func (l *link) setAddress(cfg *Config) error {
 	if err := command("ifconfig", l.iface, "inet", cfg.Address.String(), cfg.Address.Addr().String(), "alias"); err != nil {

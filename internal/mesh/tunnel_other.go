@@ -8,4 +8,4 @@ import (
 )
 
 func Run(context.Context, string) error { return errors.New("the tunnel runs on Linux and macOS only") }
-func RestartOutdated(string)            {}
+func Keep(string) (stop func())         { return func() {} }
