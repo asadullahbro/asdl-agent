@@ -1,6 +1,9 @@
 package monitor
 
-import "testing"
+import (
+	"runtime"
+	"testing"
+)
 
 func TestResourceParsers(t *testing.T) {
 	total, avail, st, sf := parseMeminfo("MemTotal:  1000 kB\nMemAvailable: 400 kB\nSwapTotal: 200 kB\nSwapFree: 50 kB\n")
@@ -14,7 +17,7 @@ func TestResourceParsers(t *testing.T) {
 	if statusKB("Name:\tx\nVmRSS:\t  2048 kB\n", "VmRSS") != 2048*1024 {
 		t.Error("statusKB")
 	}
-	if r := collectResources(); r == nil || len(r.TopProcs) == 0 {
+	if r := collectResources(); runtime.GOOS == "linux" && (r == nil || len(r.TopProcs) == 0) {
 		t.Errorf("collectResources on this machine: %+v", r)
 	}
 }
