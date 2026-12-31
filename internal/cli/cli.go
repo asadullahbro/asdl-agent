@@ -39,6 +39,7 @@ Usage: asdl-agent <command> [arguments]
   service status|restart|logs   The agent's service (restart: sudo); logs -f follows it
   config                   The agent's settings (sudo)
   config set [KEY=VALUE]   Change settings (asks which, if none given), then restart
+  uninstall [--yes]        Take the agent off this machine; its apps stay (sudo)
   version                  This program's version
   run                      Run the agent (what the service runs)
 
@@ -122,6 +123,8 @@ func (e *env) run(cmd string, args []string) error {
 		return e.tunnel(args)
 	case "enroll":
 		return e.enroll(args)
+	case "uninstall":
+		return e.uninstall(args)
 	}
 	a, err := e.findAgent()
 	if err != nil {

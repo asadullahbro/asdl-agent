@@ -70,14 +70,36 @@ func Keep(path string) (stop func()) {
 	}
 }
 
+// helperOf is what runDir says about the helper that runs the tunnel of the config at path; ok is false if none does.
+func helperOf(path string) (r running, ok bool) {
+	data, err := os.ReadFile(filepath.Join(runDir, strings.TrimSuffix(filepath.Base(path), ".conf")+".json"))
+	if err != nil || json.Unmarshal(data, &r) != nil {
+		return r, false
+	}
+	return r, r.PID > 1 && runsTunnel(r.PID, path)
+}
+
+// StopHelper ends the helper that an agent left behind when it was killed, if there is one. An agent that is
+// still running would start it again.
+func StopHelper(path string) {
+	r, ok := helperOf(path)
+	if !ok {
+		return
+	}
+	_ = syscall.Kill(r.PID, syscall.SIGTERM)
+	for range 50 {
+		if !runsTunnel(r.PID, path) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	_ = syscall.Kill(r.PID, syscall.SIGKILL)
+}
+
 // inherited is the helper the previous version of this agent started, nil if there is none to carry on with.
 func inherited(path string) *os.Process {
-	data, err := os.ReadFile(filepath.Join(runDir, strings.TrimSuffix(filepath.Base(path), ".conf")+".json"))
-	if err != nil {
-		return nil
-	}
-	var r running
-	if json.Unmarshal(data, &r) != nil || r.PID <= 1 || !runsTunnel(r.PID, path) {
+	r, ok := helperOf(path)
+	if !ok {
 		return nil
 	}
 	p, err := os.FindProcess(r.PID)

@@ -60,6 +60,7 @@ asdl-agent restart <app>
 asdl-agent maintenance on|off        # move apps off this node, or end that
 asdl-agent update install            # install a new release now
 asdl-agent auto-update on|off
+sudo asdl-agent uninstall            # take the agent off this machine; its apps stay
 ```
 
 See the [command line docs](https://docs.asdl.online/hub/agent/cli/). The service itself:
