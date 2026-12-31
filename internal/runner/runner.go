@@ -164,7 +164,7 @@ func (r *Runner) Execute(ctx context.Context, job *models.Job, live io.Writer) (
     // A deploy's script pulls and starts the image itself; its `docker` is the agent's shim, which refuses
     // an image of the wrong architecture between the two (see package arch).
     stateFile := filepath.Join(jobDir, "arch.json")
-    if job.Type == "deploy" && runtime.GOOS == "linux" {
+    if job.Type == "deploy" && runtime.GOOS != "windows" {
         allow := arch.AllowedByEnv(job.Environment) || (job.Payload != nil && job.Payload.AllowEmulation)
         if shimEnv, ok := arch.InstallShim(filepath.Join(jobDir, "shim"), stateFile, allow); ok {
             env = append(env, shimEnv...)

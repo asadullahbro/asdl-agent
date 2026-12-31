@@ -26,6 +26,7 @@ import (
 	"github.com/asdl/agent/internal/enrollment"
 	"github.com/asdl/agent/internal/failover"
 	"github.com/asdl/agent/internal/logstream"
+	"github.com/asdl/agent/internal/macos"
 	"github.com/asdl/agent/internal/monitor"
 	"github.com/asdl/agent/internal/nodestate"
 	"github.com/asdl/agent/internal/runner"
@@ -44,6 +45,7 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == arch.ShimCommand {
 		os.Exit(arch.RunShim(os.Args[2:], os.Stdin, os.Stdout, os.Stderr))
 	}
+	macos.Setup()
 	if cli.IsCommand(os.Args[1:]) {
 		os.Exit(cli.Run(os.Args[1:], Version))
 	}
@@ -51,6 +53,7 @@ func main() {
 		os.Args = append(os.Args[:1], os.Args[2:]...)
 	}
 	go linkCLI()
+	macos.LinkDataDir()
 
 	configPath := flag.String("config", config.DefaultConfigPath, "Path to config file")
 	hubURL := flag.String("hub-url", "", "Hub URL (overrides config)")
@@ -150,6 +153,10 @@ func main() {
 func run(ctx context.Context, cfg *config.Config,
 	mon *monitor.Monitor, rnr *runner.Runner, cli *client.Client,
 	jobHistory *dashboard.RingBuffer, upd *updates.State, conn *nodestate.Connection) error {
+
+	if err := macos.EnsureTunnel(ctx, cfg.VPNIP); err != nil {
+		log.Printf("⚠️ %v", err)
+	}
 
 	// Get system info and register
 	info, err := mon.GetSystemInfo()
@@ -331,13 +338,17 @@ func heartbeatLoop(ctx context.Context, interval time.Duration,
 }
 
 func sendHeartbeat(ctx context.Context, mon *monitor.Monitor, cli *client.Client, conn *nodestate.Connection) {
+	macos.FindDocker()
+	if err := macos.EnsureTunnel(ctx, conn.VPNIP); err != nil {
+		log.Printf("⚠️ %v", err)
+	}
 	heartbeat, err := mon.GetHeartbeat()
 	if err != nil {
 		log.Printf("Failed to get heartbeat: %v", err)
 		return
 	}
 	heartbeat.AgentVersion = Version
-	heartbeat.Architecture = runtime.GOARCH
+	heartbeat.Architecture = arch.Native()
 	if containers, err := nodestate.Containers(ctx); err == nil {
 		heartbeat.Containers = containers
 	} else {
@@ -398,32 +409,11 @@ func selfUpdate(ctx context.Context, upd *updates.State, force bool) {
 		}
 	}()
 
-	binary := "asdl-agent-linux"
-	if runtime.GOOS == "linux" && runtime.GOARCH == "arm64" {
-		binary = "asdl-agent-arm64-linux"
-	}
+	binary := updates.Asset(runtime.GOOS, arch.Native())
 	checksumCmd := "sha256sum"
 
 	if runtime.GOOS == "darwin" {
-		binary = "asdl-agent-mac"
-		// Check if sha256sum exists, if not try to install or fallback
-		if _, err := exec.LookPath("sha256sum"); err != nil {
-			log.Println("📦 Installing coreutils for sha256sum...")
-			if _, err := exec.LookPath("brew"); err == nil {
-				// Install via Homebrew
-				if _, err := exec.Command("brew", "install", "coreutils").CombinedOutput(); err != nil {
-					log.Printf("⚠️ Failed to install coreutils: %v, falling back to shasum", err)
-					checksumCmd = "shasum -a 256"
-				} else {
-					// Add to PATH for this session
-					os.Setenv("PATH", "/usr/local/opt/coreutils/libexec/gnubin:"+os.Getenv("PATH"))
-					checksumCmd = "sha256sum"
-				}
-			} else {
-				log.Println("⚠️ Homebrew not found, falling back to shasum")
-				checksumCmd = "shasum -a 256"
-			}
-		}
+		checksumCmd = "shasum -a 256" // part of macOS
 	} else {
 		// Linux - try to install coreutils if missing
 		if _, err := exec.LookPath("sha256sum"); err != nil {
@@ -454,7 +444,7 @@ func selfUpdate(ctx context.Context, upd *updates.State, force bool) {
 	// Verify checksum
 	if checksumCmd != "" {
 		expected, err := exec.CommandContext(ctx, "sh", "-c",
-			fmt.Sprintf(`curl -fsSL %s | grep "%s" | awk '{print $1}'`, checksumURL, binary)).Output()
+			fmt.Sprintf(`curl -fsSL %s | awk '$2 == "%s" {print $1}'`, checksumURL, binary)).Output()
 		if err != nil {
 			log.Printf("⚠️ Checksum fetch failed: %v", err)
 			// Continue anyway

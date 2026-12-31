@@ -15,6 +15,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/asdl/agent/internal/macos"
 )
 
 // ErrorCodeMismatch is the job result's error_code when the image can't run on this node.
@@ -36,8 +38,13 @@ func Normalize(a string) string {
 	return a
 }
 
-// Native is this node's architecture.
-func Native() string { return Normalize(runtime.GOARCH) }
+// Native is this node's architecture, also when it runs the agent for another one through Rosetta.
+func Native() string {
+	if macos.Translated() {
+		return "arm64"
+	}
+	return Normalize(runtime.GOARCH)
+}
 
 // Action is what to do with an image on this node.
 type Action int
@@ -177,6 +184,8 @@ type Emulation struct {
 	Docker Docker
 	// Exists reports whether a path exists (the binfmt_misc entries).
 	Exists func(path string) bool
+	// BuiltIn is set when Docker emulates by itself, as it does on a Mac.
+	BuiltIn bool
 	// Sys runs a host command.
 	Sys func(ctx context.Context, name string, args ...string) error
 }
@@ -184,8 +193,9 @@ type Emulation struct {
 // DefaultEmulation works on this host.
 func DefaultEmulation(d Docker) Emulation {
 	return Emulation{
-		Docker: d,
-		Exists: func(p string) bool { _, err := os.Stat(p); return err == nil },
+		Docker:  d,
+		BuiltIn: runtime.GOOS == "darwin",
+		Exists:  func(p string) bool { _, err := os.Stat(p); return err == nil },
 		Sys: func(ctx context.Context, name string, args ...string) error {
 			return exec.CommandContext(ctx, name, args...).Run()
 		},
@@ -205,6 +215,9 @@ func binfmtEntry(target string) string {
 
 // Ensure makes sure this node can run containers of target.
 func (e Emulation) Ensure(ctx context.Context, target string) error {
+	if e.BuiltIn {
+		return nil
+	}
 	entry := binfmtEntry(target)
 	if e.Exists(entry) {
 		return nil

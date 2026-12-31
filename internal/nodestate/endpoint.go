@@ -8,9 +8,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/asdl/agent/internal/macos"
 )
 
 // The Hub sends its WireGuard address (WG_ENDPOINT) with every heartbeat
@@ -53,6 +56,9 @@ func SyncWireGuardEndpoint(ctx context.Context, vpnIP, endpoint string) (string,
 		return "", nil // no tunnel found here (e.g. not Linux); leave it alone
 	}
 	path := ""
+	if runtime.GOOS == "darwin" { // the interface is utun<n>, whatever the config is called
+		path = macos.TunnelConfig(vpnIP, wgConfigDirs)
+	}
 	for _, dir := range wgConfigDirs {
 		if p := filepath.Join(dir, iface+".conf"); fileExists(p) {
 			path = p
@@ -114,6 +120,9 @@ func SyncWireGuardEndpoint(ctx context.Context, vpnIP, endpoint string) (string,
 
 // wgInterface names the interface that holds vpnIP, or "" if none.
 func wgInterface(ctx context.Context, vpnIP string) string {
+	if runtime.GOOS == "darwin" {
+		return macos.InterfaceWith(vpnIP)
+	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ip", "-o", "-4", "addr", "show").Output()

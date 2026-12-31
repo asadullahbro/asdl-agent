@@ -116,7 +116,12 @@ func (e *env) service(args []string) error {
 			}
 		}
 		if mac {
-			return runLive("log", "show", "--last", "1h", "--predicate", "process == \"asdl-agent-"+in.slug+"\"")
+			a := []string{"-n", n}
+			if follow {
+				a = append(a, "-F")
+			}
+			// launchd sends what the agent logs to the second one
+			return runLive("tail", append(a, "/var/log/asdl-agent-"+in.slug+".err")...)
 		}
 		a := []string{"-u", in.unit, "-n", n, "--no-pager", "-o", "cat"}
 		if follow {

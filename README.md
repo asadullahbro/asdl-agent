@@ -45,7 +45,8 @@ curl -fsSL https://<your-hub>/install | sudo bash
 The script sets up WireGuard, installs the agent as a service and enrolls the
 node. Full steps: **[Add a node](https://docs.asdl.online/hub/add-a-node/)**.
 
-Supported: Linux (amd64) and macOS. Install Docker on the machine first.
+Supported: Linux (amd64 and arm64) and macOS (Apple Silicon and Intel). Install Docker on the machine first. On a
+Mac, run the command without `sudo`, and see [what to know about Macs](https://docs.asdl.online/hub/add-a-node/#macs).
 
 ## Managing the agent
 

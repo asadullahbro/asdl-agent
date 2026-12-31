@@ -146,7 +146,7 @@ func (e *env) doctor() error {
 	r.start("Apps")
 	switch list := s["containers"].(type) {
 	case map[string]any:
-		r.add(levelFail, "Docker isn't working: "+str(list["error"]), "sudo systemctl status docker; sudo systemctl start docker")
+		r.add(levelFail, "Docker isn't working: "+str(list["error"]), dockerHint())
 	case []any:
 		managed, down := 0, 0
 		for _, c := range list {
@@ -221,7 +221,7 @@ func (e *env) checkHub(r *report, hubURL string) {
 	r.ok("The Hub answers at %s", hubURL)
 	if t, err := time.Parse(time.RFC3339, h.Time); err == nil {
 		if skew := time.Since(t); skew > time.Minute || skew < -time.Minute {
-			r.add(levelWarn, fmt.Sprintf("This machine's clock is %s off from the Hub's", skew.Round(time.Second)), "Turn on time sync: sudo timedatectl set-ntp true")
+			r.add(levelWarn, fmt.Sprintf("This machine's clock is %s off from the Hub's", skew.Round(time.Second)), timeHint())
 		}
 	}
 }
@@ -254,18 +254,36 @@ func (e *env) checkAddress(r *report, want string) {
 		"The Hub decides which address a node has: if it was changed there, add this machine as a node again")
 }
 
+func dockerHint() string {
+	if runtime.GOOS == "darwin" {
+		return "Open Docker Desktop (and let it start when you sign in: Settings, General)"
+	}
+	return "sudo systemctl status docker; sudo systemctl start docker"
+}
+
+func timeHint() string {
+	if runtime.GOOS == "darwin" {
+		return "Turn on time sync: sudo systemsetup -setusingnetworktime on"
+	}
+	return "Turn on time sync: sudo timedatectl set-ntp true"
+}
+
 func meshHints(hubURL string) []string {
+	logs := "journalctl -u 'asdl-agent*' -n 50"
+	if runtime.GOOS == "darwin" {
+		logs = "sudo asdl-agent service logs"
+	}
 	return []string{
 		"sudo wg show (is there a recent handshake?)",
 		"Is the Hub's WireGuard UDP port open in its cloud firewall?",
-		"journalctl -u 'asdl-agent*' -n 50",
+		logs,
 	}
 }
 
 // serviceHints says how to check the agent's service on this OS.
 func serviceHints() []string {
 	if runtime.GOOS == "darwin" {
-		return []string{"launchctl list | grep asdl", "Start it: launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.asdl.agent.plist"}
+		return []string{"sudo launchctl list | grep asdl", "Start it: sudo launchctl bootstrap system /Library/LaunchDaemons/website.asdl.agent.*.plist"}
 	}
 	out, _ := exec.Command("systemctl", "list-units", "--all", "--no-legend", "--plain", "asdl-agent*").Output()
 	var units []string

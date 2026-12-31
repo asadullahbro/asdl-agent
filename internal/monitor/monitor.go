@@ -14,6 +14,7 @@ import (
 	"github.com/shirou/gopsutil/v3/load"
 	"github.com/shirou/gopsutil/v3/mem"
 
+	"github.com/asdl/agent/internal/arch"
 	"github.com/asdl/agent/pkg/models"
 )
 
@@ -52,7 +53,7 @@ func (m *Monitor) GetSystemInfo() (*models.NodeInfo, error) {
 	return &models.NodeInfo{
 		Hostname:     hostname,
 		OS:           runtime.GOOS,
-		Architecture: runtime.GOARCH,
+		Architecture: arch.Native(),
 		CPU:          cpuCount,
 		MemoryTotal:  int64(memInfo.Total),
 		DiskTotal:    int64(diskInfo.Total),
@@ -150,7 +151,7 @@ func (m *Monitor) detectCapabilities() []string {
 	caps := []string{"bash", "parallel_jobs"}
 
 	// Check for Docker
-	if _, err := os.Stat("/var/run/docker.sock"); err == nil {
+	if _, err := os.Stat("/var/run/docker.sock"); err == nil || os.Getenv("DOCKER_HOST") != "" {
 		caps = append(caps, "docker")
 	}
 
@@ -225,7 +226,11 @@ func (m *Monitor) getUptime() int64 {
 }
 
 func (m *Monitor) getPingLatency(hubIP string) float64 {
-	cmd := exec.Command("ping", "-c", "3", "-W", "2", hubIP)
+	wait := "2" // seconds
+	if runtime.GOOS == "darwin" {
+		wait = "2000" // macOS counts in milliseconds
+	}
+	cmd := exec.Command("ping", "-c", "3", "-W", wait, hubIP)
 	output, err := cmd.Output()
 	if err != nil {
 		return 999.0 // High latency means unreachable

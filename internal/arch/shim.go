@@ -8,7 +8,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
+
+	"github.com/asdl/agent/internal/macos"
 )
 
 // A deploy job is a shell script from the Hub that pulls the image and starts
@@ -101,6 +104,9 @@ func RunShim(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			return shimPull(d, stateFile, allow, args[1:], stderr, stdout)
 		case "run", "create":
 			args = withPlatform(args, ReadState(stateFile).Emulate)
+			if runtime.GOOS == "darwin" {
+				args = macos.RealVolumes(args)
+			}
 		}
 	}
 	cmd := exec.Command(real, args...)
