@@ -1,0 +1,9 @@
+# The agent carries its own WireGuard, so new versions have to come through here
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+    allow:
+      - dependency-name: "golang.zx2c4.com/*"

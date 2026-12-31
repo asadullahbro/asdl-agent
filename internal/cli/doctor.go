@@ -274,7 +274,7 @@ func meshHints(hubURL string) []string {
 		logs = "sudo asdl-agent service logs"
 	}
 	return []string{
-		"sudo wg show (is there a recent handshake?)",
+		"sudo asdl-agent tunnel (is there a recent handshake?)",
 		"Is the Hub's WireGuard UDP port open in its cloud firewall?",
 		logs,
 	}
